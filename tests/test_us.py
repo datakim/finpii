@@ -139,3 +139,25 @@ def test_surname_first(text, name, confirmed):
 @pytest.mark.parametrize("text", ["Beneficiary: ACME, INC", "File name: Report, Annual", "Product name: Tea, Green"])
 def test_comma_is_not_always_a_name(text):
     assert not scan(text, country="us").entities
+
+
+@pytest.mark.parametrize("text, handle", [
+    ("Customer John Smith, Venmo: @john-smith-9", "@john-smith-9"),
+    ("Customer John Smith, Venmo @john-smith-9", "@john-smith-9"),
+    ("Customer John Smith, Venmo username: john-smith-9", "john-smith-9"),
+    ("Customer John Smith, Cash App $johnsmith9", "$johnsmith9"),
+    ("Customer John Smith, CashApp: $johnsmith9", "$johnsmith9"),
+    ("Customer John Smith, PayPal.Me/johnsmith9", "johnsmith9"),
+    ("Customer John Smith, https://www.paypal.me/johnsmith9", "johnsmith9"),
+])
+def test_payment_app_names(text, handle):
+    """Money can be sent to these names, so they are found like an account number (issue #20)."""
+    assert [e.text for e in scan(text, country="us").confirmed if e.type == "ACCOUNT"] == [handle]
+
+
+@pytest.mark.parametrize("text", [
+    "Pay us on Venmo", "Pay us on Venmo today", "Venmo: not accepted", "Cash App $20 sign-up bonus",
+    "We accept Cash App and PayPal", "See paypal.me for details",
+])
+def test_payment_app_mentions_stay_readable(text):
+    assert not [e for e in scan(text, country="us").entities if e.type == "ACCOUNT"]

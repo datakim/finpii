@@ -126,6 +126,15 @@ RULES: tuple[Rule, ...] = (
     Rule("HEALTH_ID", re.compile(r"(?:\bMRN\b|(?:medical record|health plan|patient)[\s_]?(?:number|no\.?|id|#))" + SEP + r"(?P<v>(?=[A-Z-]{0,6}\d)[A-Z\d][A-Z\d-]{3,18}[A-Z\d])(?![A-Za-z\d])", re.I),
          always("labelled as a medical record or health plan number"), 97),
     Rule("ACCOUNT", re.compile(r"(?<![A-Za-z])(?:account|acct)\.?[\s_]?(?:number|no\.?|#)" + SEP + r"(?P<v>\d(?:-?\d){5,16})(?![\d*]|[ -]\d)", re.I), always("labelled as a bank account number"), 89),
+    # Payment app names (Venmo, Cash App, PayPal.Me). Money can be sent to them, so they work like an account number.
+    # A Venmo name needs its @ or a label, and a Cash App name its $, so "Pay us on Venmo" stays readable.
+    Rule("ACCOUNT", re.compile(r"\bvenmo\b(?:[\s_]?(?:username|user name|handle|id))?(?:\s?[:=]\s?|\s(?:is\s|at\s)?)(?P<v>@[A-Za-z\d][\w-]{3,29}(?<!-))(?![\w@-])", re.I),
+         always("labelled as a Venmo name"), 89),
+    Rule("ACCOUNT", re.compile(r"\bvenmo[\s_]?(?:username|user name|handle|id)\s?[:=]\s?(?P<v>[A-Za-z\d][\w-]{3,29}(?<!-))(?![\w@-])", re.I),
+         always("labelled as a Venmo name"), 89),
+    Rule("ACCOUNT", re.compile(r"\bcash[\s_]?app\b(?:[\s_]?(?:cashtag|tag|name))?(?:\s?[:=]\s?|\s(?:is\s|at\s)?)(?P<v>\$(?=[\w-]{0,19}[A-Za-z])[A-Za-z][\w-]{0,19})(?![\w$-])", re.I),
+         always("labelled as a Cash App name"), 89),
+    Rule("ACCOUNT", re.compile(r"\bpaypal\.me/(?P<v>[A-Za-z\d]{1,20})(?![\w/-])", re.I), always("PayPal.Me link"), 89),
     Rule("ROUTING_NO", re.compile(r"(?:routing|\bABA\b|\bRTN\b)(?:[\s_]?transit)?[\s_]?(?:number|no\.?|#)?" + SEP + r"(?P<v>\d{9})(?!\d)", re.I), _routing, 102),
     Rule("BUSINESS_NO", re.compile(rf"{NUM_L}\d{{2}}-\d{{7}}{NUM_R}"), lambda m, c: (True, "labelled as an EIN") if _ein_label(c) else None, 88),
     Rule("BUSINESS_NO", re.compile(r"(?i:(?<![A-Za-z])tax(?:payer)?[\s_]?id(?:entification)?(?:[\s_]?(?:number|no\.?|#))?(?: (?:for|of)(?: [\w&'.]+){1,5} is)?)" + SEP + r"(?P<v>[A-Z]?\d{8,9}|\d{2,3}-\d{2,3}-\d{3,4}|\d{2}-\d{6,8})(?![\w-])"),
