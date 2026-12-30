@@ -86,12 +86,14 @@ def _customer(m: re.Match, c: Context):
     return None if _NOT_NAME.search(name) or TITLE_WORDS.search(name) or _PLACE.search(name) else (False, "labelled as a customer, may be a company")
 
 
-def _score_change(m: re.Match, c: Context):
-    """Old and new score in one sentence, as in 'dropped from 742 to 680'."""
-    before = c.text[max(0, m.start() - 80):m.start()].rsplit("\n", 1)[-1]
-    if not c.identity_in_sentence() and (_CONDITIONAL.search(before) or re.search(r"\b(?:average|median|mean|typical|national|example|minimum|maximum|if|when)\b[^.\n]{0,40}$", before, re.I)):
-        return None
-    return c.near_identity(), "old or new credit score"
+def _value_change(reason: str) -> Check:
+    """Old and new value in one sentence, as in 'dropped from 742 to 680'."""
+    def check(m: re.Match, c: Context):
+        before = c.text[max(0, m.start() - 80):m.start()].rsplit("\n", 1)[-1]
+        if not c.identity_in_sentence() and (_CONDITIONAL.search(before) or re.search(r"\b(?:average|median|mean|typical|national|example|minimum|maximum|if|when)\b[^.\n]{0,40}$", before, re.I)):
+            return None
+        return c.near_identity(), reason
+    return check
 
 
 def person(reason: str, confirmed: bool = True) -> Check:
@@ -209,6 +211,8 @@ def english_rules(currency: str, plain_number: str, *, credit_score: str = r"\d{
 
     score_label = r"(?:credit (?:score|rating)|FICO(?: score)?|VantageScore|(?:experian|equifax|transunion|clearscore|credit bureau|CBS) (?:credit )?(?:score|rating))"
     changed = r"(?:went|dropped|fell|declined|slipped|decreased|rose|increased|improved|climbed|jumped|moved|changed|down|up)"
+    income_label = r"(?:salary|(?:annual|monthly|gross|net|household|yearly) (?:income|pay|salary)|income|wages?|bonus|take-home pay|commission)"
+    pay_changed = rf"(?:{changed}|raised|cut|reduced|lowered)"
 
     return (
         *common_rules("en"),
@@ -301,7 +305,7 @@ def english_rules(currency: str, plain_number: str, *, credit_score: str = r"\d{
         *crypto_facts("en"),
         *f("CREDIT_SCORE", "credit score value",
            r"(?:credit(?:[ _]?score|[ _]rating)|FICO(?: (?:score )?(?:8|9|10)(?!\d))?(?: score)?|VantageScore(?: [34]\.0)?|(?:experian|equifax|transunion|clearscore|credit bureau|CBS) (?:credit )?(?:score|rating))" + _GAP + rf"(?P<v>{credit_score})(?!\d|[.,]\d)"),
-        *only("CREDIT_SCORE", "credit score value", _score_change,
+        *only("CREDIT_SCORE", "credit score value", _value_change("old or new credit score"),
               rf"{score_label}[^\d\n.;]{{0,30}}\b{changed} (?:[a-z]+ )?from (?P<v>{credit_score})(?= (?:points )?(?:down |up )?to \d)",
               rf"{score_label}[^\d\n.;]{{0,30}}\b{changed} (?:[a-z]+ )?from \d[\d,]{{2,4}} (?:points )?(?:down |up )?to (?P<v>{credit_score})(?!\d|[.,]\d)",
               rf"{score_label}{_GAP}\d[\d,]{{2,4}}[ ,(]{{1,3}}(?:down|up|was|previously|formerly)(?: from| at)? (?P<v>{credit_score})(?!\d|[.,]\d)"),
@@ -321,7 +325,11 @@ def english_rules(currency: str, plain_number: str, *, credit_score: str = r"\d{
             rf"(?<![\w-])(?:am|is|was|are|were|(?:has|have|had) (?:been|fallen)|remains?|fell|went)(?: (?:now|currently|still|already|again|also|seriously|further))?"
             rf" (?P<v>in arrears|into arrears|(?:past due|behind|overdue) (?:on|with) {_POSSESSIVE} (?:\w+ ){{0,2}}(?:loan|mortgage|rent|payments?|repayments?|card|bills?|account))(?![\w-])", re.I), _in_arrears, 39, needs_identity=True),
         *f("INCOME", "income amount",
-           rf"(?:salary|(?:annual|monthly|gross|net|household|yearly) (?:income|pay|salary)|income|wages?|bonus|take-home pay|commission){_GAP}(?P<v>{money})"),
+           rf"{income_label}{_GAP}(?P<v>{money})"),
+        *only("INCOME", "income amount", _value_change("old or new income"),
+              rf"{income_label}[^\d\n.;£$]{{0,30}}\b{pay_changed} (?:[a-z]+ )?from (?P<v>{money})(?= (?:down |up )?to (?:{money}))",
+              rf"{income_label}[^\d\n.;£$]{{0,30}}\b{pay_changed} (?:[a-z]+ )?from (?:{money}) (?:down |up )?to (?P<v>{money})",
+              rf"{income_label}{_GAP}(?:{money})[ ,(]{{1,3}}(?:down|up|was|previously|formerly)(?: from| at)? (?P<v>{money})"),
         *only("INCOME", "income amount", _about_subject("income amount"),
               rf"(?<![A-Za-z])(?:currently |now |also )?(?:earns?|earned|is earning|makes?|made|is paid|gets paid|takes home|am paid) (?:about |around |roughly |approximately |over |just over |nearly |almost )?(?P<v>{money})(?=\s?(?:/|per|an?|each|every)\s?(?:year|yr|annum|month|mo|week|wk|fortnight|day|hour|hr)\b|\s(?:annually|yearly|monthly|weekly|p\.?a\b|before tax|after tax|gross|net))",
               rf"(?<![A-Za-z])earns? (?:about |around |roughly |approximately |over |just over |nearly |almost )?(?P<v>{money})(?! (?:in |of )?(?:interest|cashback|points|rewards))"),

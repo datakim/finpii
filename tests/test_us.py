@@ -139,3 +139,48 @@ def test_surname_first(text, name, confirmed):
 @pytest.mark.parametrize("text", ["Beneficiary: ACME, INC", "File name: Report, Annual", "Product name: Tea, Green"])
 def test_comma_is_not_always_a_name(text):
     assert not scan(text, country="us").entities
+
+
+@pytest.mark.parametrize("text, handle", [
+    ("Customer John Smith, Venmo: @john-smith-9", "@john-smith-9"),
+    ("Customer John Smith, Venmo @john-smith-9", "@john-smith-9"),
+    ("Customer John Smith, Venmo username: john-smith-9", "john-smith-9"),
+    ("Customer John Smith, Cash App $johnsmith9", "$johnsmith9"),
+    ("Customer John Smith, CashApp: $johnsmith9", "$johnsmith9"),
+    ("Customer John Smith, PayPal.Me/johnsmith9", "johnsmith9"),
+    ("Customer John Smith, https://www.paypal.me/johnsmith9", "johnsmith9"),
+])
+def test_payment_app_names(text, handle):
+    """Money can be sent to these names, so they are found like an account number (issue #20)."""
+    assert [e.text for e in scan(text, country="us").confirmed if e.type == "ACCOUNT"] == [handle]
+
+
+@pytest.mark.parametrize("text", [
+    "Pay us on Venmo", "Pay us on Venmo today", "Venmo: not accepted", "Cash App $20 sign-up bonus",
+    "We accept Cash App and PayPal", "See paypal.me for details",
+])
+def test_payment_app_mentions_stay_readable(text):
+    assert not [e for e in scan(text, country="us").entities if e.type == "ACCOUNT"]
+
+
+@pytest.mark.parametrize("text, handle", [
+    ("Customer John Smith, Venmo: john-smith-9", "john-smith-9"), ("Customer John Smith, Venmo (@john-smith-9)", "@john-smith-9"),
+    ("Customer John Smith, Venmo - @john-smith-9", "@john-smith-9"), ("Venmo me at @john-smith-9.", "@john-smith-9"),
+    ("Venmo account: @john-smith-9", "@john-smith-9"), ("Customer John Smith, @john-smith-9 on Venmo", "@john-smith-9"),
+    ("Venmo username: johnsmith", "johnsmith"), ("https://venmo.com/u/john-smith", "john-smith"), ("venmo.com/john-smith-9", "john-smith-9"),
+    ('{"venmo": "@john-smith-9"}', "@john-smith-9"), ('{"venmo": "john-smith-9"}', "john-smith-9"),
+    ("$cashtag: $johnsmith9", "$johnsmith9"), ("Cash App ($johnsmith9)", "$johnsmith9"), ("Cash App cashtag: $johnsmith", "$johnsmith"),
+    ("https://cash.app/$johnsmith9", "$johnsmith9"), ('{"cash_app": "$johnsmith9"}', "$johnsmith9"),
+    ("paypal.me/johnsmith9/25", "johnsmith9"), ("https://www.paypal.com/paypalme/johnsmith9", "johnsmith9"),
+])
+def test_payment_app_names_in_other_forms(text, handle):
+    assert [e.text for e in scan(text, country="us").confirmed if e.type == "ACCOUNT"] == [handle]
+
+
+@pytest.mark.parametrize("text", [
+    "Venmo: available", "Venmo: Payments between friends", "Venmo: https://venmo.com", "Venmo: support@venmo.com", "Venmo username: required", "Venmo username: cannot be changed",
+    "Follow Venmo @venmo", "https://venmo.com/about/fees", "venmo.com/legal", "https://cash.app/help", "Cash App $USD transfers",
+    "Cash App: $AAPL and $TSLA stocks can be bought", "Cash App $5M settlement", "paypal.me/yourname", "Venmo:\nPayments due monthly",
+])
+def test_payment_app_general_text_stays_readable(text):
+    assert not [e for e in scan(text, country="us").entities if e.type == "ACCOUNT"]

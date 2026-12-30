@@ -313,6 +313,17 @@ def _overdue(bare: bool) -> Check:
     return run
 
 
+def _income_change(m: re.Match, c: Context):
+    """New amount after '5천만원에서'. The word that makes it general, such as '평균' (average), is before the label."""
+    before = c.text[max(0, m.start() - 24):m.start()].rsplit("\n", 1)[-1]
+    if not c.identity_in_sentence() and re.search(r"(?:평균|중위|최대|최소|최저|최고|예시|기준)[^\n.]{0,8}$", before):
+        return None
+    return c.near_identity(), "이전 또는 현재 소득 금액"
+
+
+_INCOME = r"(?:연\s?소득|월\s?소득|소득\s?(?:금액|총액)?|연봉|월급|급여|월\s?수입|연\s?수입)"
+
+
 def _facts(kind: str, reason: str, *patterns: str) -> list[Rule]:
     return facts("ko", kind, reason, *patterns)
 
@@ -424,7 +435,10 @@ RULES: tuple[Rule, ...] = (
         (r"(?<![무비])(?P<v>연체\s?(?:중(?=인|이|임|입|으로|에|[^가-힣]|$)(?!\s?여부)|상태(?!\s?(?:여부|확인|조회|변경))|자(?=입니다|이며|이고|임|로\s?(?:등록|분류))|(?:이력|기록|사실|내역)(?=[이가은]?\s?(?:있|존재|확인됨|확인되었))))", True),
         (r"(?<![무비])(?P<v>연체)(?=\s?(?:했(?!을)|하였(?!을)|하고\s?있|해\s?왔|됐(?!을)|되었(?!을)|되어\s?있|돼\s?있|된\s?상태|한\s?상태|[가이]?\s?발생(?:했|하였|함|하여)))", True),
     )),
-    *_facts("INCOME", "소득 금액", rf"(?:연\s?소득|월\s?소득|소득\s?(?:금액|총액)?|연봉|월급|급여|월\s?수입|연\s?수입){_GAP}(?P<v>{MONEY})"),
+    *_facts("INCOME", "소득 금액", rf"{_INCOME}{_GAP}(?P<v>{MONEY})"),
+    # The lookahead plus backreference keeps the amount from shrinking past the range check (no atomic groups in 3.10).
+    Rule("INCOME", re.compile(rf"{_INCOME}{_GAP}{MONEY}\s?(?:에서|→|->|=>)\s?(?:약\s?)?(?=(?P<v>{MONEY}))(?P=v)(?!\s?(?:사이|까지|범위|구간|이상|이하|미만|이내))"),
+         _income_change, 40, needs_identity=True),
     *_facts("INCOME", "소득 금액", r"[\"'](?:연\s?소득|월\s?소득|소득|연봉|월급|급여)[\"']\s?:\s?[\"']?(?P<v>\d(?:,?\d){5,14})(?!\d)"),
     *_facts("ASSET", "재산·금융자산 금액",
             rf"(?:평가\s?(?:금액|액)|예수금|(?:예금|적금|계좌|통장|펀드|주식)\s?(?:잔액|잔고|평가액)|잔고|총\s?자산|순자산|재산\s?(?:총액|가액)?|보유\s?자산){_GAP}(?P<v>{MONEY})"),

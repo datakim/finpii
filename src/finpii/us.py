@@ -88,6 +88,13 @@ def _routing(m: re.Match, c: Context):
     return False, "labelled as a routing number but the check digit does not match"
 
 
+_VENMO = r"[A-Za-z\d][\w-]{3,29}(?<!-)(?![\w@-])"
+_CASHTAG = r"[A-Za-z][\w-]{0,19}(?<!-)(?![\w$-])"
+_TICKER = r"(?-i:[A-Z]{1,5})(?![\w-])"  # $USD and $AAPL are a currency and a stock, not a cashtag
+_PAY_LABEL = r"(?:[\s_]?(?:username|user name|handle|id|account|cashtag|tag|name))?"
+_PAY_GAP = r"""[\s"'*:=(>|–-]{1,6}(?:(?:me |us )?(?:is|at) )?["'*(]{0,2}"""
+_NO_VALUE = r"(?:required|optional|none|cannot|verification|verified|unknown|invalid|missing|pending|your|enter|not|must|please)\b"
+
 _STATE = (r"(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|PR|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY]|"
           r"Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|"
           r"Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|"
@@ -126,6 +133,17 @@ RULES: tuple[Rule, ...] = (
     Rule("HEALTH_ID", re.compile(r"(?:\bMRN\b|(?:medical record|health plan|patient)[\s_]?(?:number|no\.?|id|#))" + SEP + r"(?P<v>(?=[A-Z-]{0,6}\d)[A-Z\d][A-Z\d-]{3,18}[A-Z\d])(?![A-Za-z\d])", re.I),
          always("labelled as a medical record or health plan number"), 97),
     Rule("ACCOUNT", re.compile(r"(?<![A-Za-z])(?:account|acct)\.?[\s_]?(?:number|no\.?|#)" + SEP + r"(?P<v>\d(?:-?\d){5,16})(?![\d*]|[ -]\d)", re.I), always("labelled as a bank account number"), 89),
+    # Payment app names (Venmo, Cash App, PayPal.Me). Money can be sent to them, so they work like an account number.
+    # A Venmo name needs its @, a label or a digit, and a Cash App name its $, so "Pay us on Venmo" and "Venmo: available" stay readable.
+    Rule("ACCOUNT", re.compile(rf"(?<![A-Za-z])venmo{_PAY_LABEL}{_PAY_GAP}(?P<v>@(?!venmo\b){_VENMO})", re.I), always("labelled as a Venmo name"), 89),
+    Rule("ACCOUNT", re.compile(rf"(?<![\w@.])(?P<v>@{_VENMO})\s(?:on|via|in|through)\svenmo\b", re.I), always("labelled as a Venmo name"), 89),
+    Rule("ACCOUNT", re.compile(rf"(?<![A-Za-z])venmo[\s_]?(?:username|user name|handle|id)[\"']?\s?[:=]\s?[\"']?(?P<v>(?!{_NO_VALUE}){_VENMO})", re.I), always("labelled as a Venmo name"), 89),
+    Rule("ACCOUNT", re.compile(rf"(?<![A-Za-z])venmo(?:[\s_]?account)?[\"']?\s?[:=]\s?[\"']?(?P<v>(?=[A-Za-z][A-Za-z_-]*\d){_VENMO})", re.I), always("labelled as a Venmo name"), 89),
+    Rule("ACCOUNT", re.compile(rf"\bvenmo\.com/u/(?P<v>{_VENMO})", re.I), always("Venmo link"), 89),
+    Rule("ACCOUNT", re.compile(rf"\bvenmo\.com/(?P<v>(?=[A-Za-z][A-Za-z_-]*\d){_VENMO})", re.I), always("Venmo link"), 89),
+    Rule("ACCOUNT", re.compile(rf"(?<![A-Za-z])(?:cash[\s_-]?app{_PAY_LABEL}|cashtag){_PAY_GAP}(?P<v>\$(?!{_TICKER}){_CASHTAG})", re.I), always("labelled as a Cash App name"), 89),
+    Rule("ACCOUNT", re.compile(rf"\bcash\.app/(?P<v>\${_CASHTAG})", re.I), always("Cash App link"), 89),
+    Rule("ACCOUNT", re.compile(rf"\b(?:paypal\.me|paypal\.com/paypalme)/(?P<v>(?!(?:your|my|user)[\s_-]?(?:name)?\b)[A-Za-z\d]{{1,20}})(?![\w-])", re.I), always("PayPal.Me link"), 89),
     Rule("ROUTING_NO", re.compile(r"(?:routing|\bABA\b|\bRTN\b)(?:[\s_]?transit)?[\s_]?(?:number|no\.?|#)?" + SEP + r"(?P<v>\d{9})(?!\d)", re.I), _routing, 102),
     Rule("BUSINESS_NO", re.compile(rf"{NUM_L}\d{{2}}-\d{{7}}{NUM_R}"), lambda m, c: (True, "labelled as an EIN") if _ein_label(c) else None, 88),
     Rule("BUSINESS_NO", re.compile(r"(?i:(?<![A-Za-z])tax(?:payer)?[\s_]?id(?:entification)?(?:[\s_]?(?:number|no\.?|#))?(?: (?:for|of)(?: [\w&'.]+){1,5} is)?)" + SEP + r"(?P<v>[A-Z]?\d{8,9}|\d{2,3}-\d{2,3}-\d{3,4}|\d{2}-\d{6,8})(?![\w-])"),
