@@ -41,6 +41,9 @@ def found(text, country, kind):
     ("us", "INCOME", "Customer John Carter makes $85k per year", ["$85k"]),
     ("uk", "INCOME", "Customer John Carter earns £45,000 a year", ["£45,000"]),
     ("kr", "INCOME", "고객 박서연 연봉 오천만원", ["오천만원"]),
+    ("kr", "INCOME", "고객 박서연 연봉이 5천만원에서 6천만원으로 인상", ["5천만원", "6천만원"]),
+    ("us", "INCOME", "Customer John Smith, salary raised from $85,000 to $95,000", ["$85,000", "$95,000"]),
+    ("us", "INCOME", "Customer John Smith, annual income $95,000, up from $85,000", ["$95,000", "$85,000"]),
     ("us", "ASSET", "Client name: John Carter. Account number 000123456789, balance $18,250", ["$18,250"]),
     ("us", "LOAN", "Customer John Carter owes $85,000", ["$85,000"]),
     ("uk", "LOAN", "John Carter, credit limit £5,000", ["£5,000"]),
@@ -68,6 +71,7 @@ def test_found(country, kind, text, values):
     ("uk", "Applicants who earn £45,000 a year may apply"), ("us", "FICO scores range from 300 to 850"), ("us", "The average credit score rose from 700 to 715"),
     ("us", "If your credit score dropped from 742 to 680, call us"), ("us", "Chapter 7 of the manual"), ("us", "Minimum balance $1,500 required"),
     ("us", "He has 10 years exp 12/27"), ("us", "Credit limit up to $5,000"), ("us", "Customer: Acme Trading"), ("us", "Patients who have diabetes may apply"),
+    ("kr", "평균 연봉이 5천만원에서 6천만원으로 올랐다"), ("us", "Median income rose from $60,000 to $65,000"),
     ("sg", "The CBS risk grade ranges from AA to HH"),
 ])
 def test_general_text_stays_readable(country, text):
@@ -76,6 +80,11 @@ def test_general_text_stays_readable(country, text):
 
 def test_savings_of_a_borrower_are_not_a_debt():
     assert found("Customer John Carter, a borrower with $85,000 in savings", "us", "LOAN") == []
+
+
+@pytest.mark.parametrize("text", ["고객 박서연 연봉 5천만원에서 6천만원 사이", "고객 박서연 연봉 5,000만원에서 6,000만원 이하 대상"])
+def test_end_of_an_income_range_is_not_a_change(text):
+    assert len(found(text, "kr", "INCOME")) == 1
 
 
 def test_long_text_stays_fast():
