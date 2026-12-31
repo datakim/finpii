@@ -171,6 +171,12 @@ def _extend_addresses(text: str, kept: list[Match], language: str, bounds: list[
     return out
 
 
+def _people(found: list[Match]) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Places of confirmed identifiers, and of names that are only suspected."""
+    return ([(m.start, m.end) for m in found if m.confirmed and m.type in IDENTITY],
+            [(m.start, m.end) for m in found if not m.confirmed and m.type == "PERSON"])
+
+
 class Scanner:
     """A scanner you can reuse for many documents. It keeps no changing state, so threads can share it.
 
@@ -208,11 +214,11 @@ class Scanner:
         found += _put_back(below, places)
         found += find_tables(norm.text, set(self.policy.types), self.policy.language == "ko", bounds)
         found += _repeat_names(norm.text, _resolve(found), self.policy.language)
-        identities = [(m.start, m.end) for m in _resolve(found) if m.confirmed and m.type in IDENTITY]
-        found += [m for rule in self.rules if rule.needs_identity for m in rule.find(norm.text, identities)]
+        identities, likely_names = _people(_resolve(found))
+        found += [m for rule in self.rules if rule.needs_identity for m in rule.find(norm.text, identities, likely_names)]
         if places:
-            near = [(m.start, m.end) for m in _resolve(below) if m.confirmed and m.type in IDENTITY]
-            found += _put_back([m for rule in self.rules if rule.needs_identity for m in rule.find(stacked, near)], places)
+            near, likely_near = _people(_resolve(below))
+            found += _put_back([m for rule in self.rules if rule.needs_identity for m in rule.find(stacked, near, likely_near)], places)
 
         entities = []
         for m in _extend_addresses(norm.text, _resolve(found), "ko" if self.country == "kr" else "en", bounds):

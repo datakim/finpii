@@ -23,8 +23,8 @@ class Match(NamedTuple):
 class Context:
     """What a check function uses to look around a candidate."""
 
-    def __init__(self, text: str, start: int, end: int, identities: Sequence[tuple[int, int]]):
-        self.text, self.start, self.end, self.identities = text, start, end, identities
+    def __init__(self, text: str, start: int, end: int, identities: Sequence[tuple[int, int]], likely_names: Sequence[tuple[int, int]] = ()):
+        self.text, self.start, self.end, self.identities, self.likely_names = text, start, end, identities, likely_names
 
     def before(self, n: int) -> str:
         """The n characters just before it, on the same line."""
@@ -61,6 +61,12 @@ class Context:
                 return True
         return False
 
+    def likely_name_in_sentence(self) -> bool:
+        """Is there a suspected name in the same sentence? Ordinary words can look like names, so this is weak evidence."""
+        start, end = self.sentence()
+        i = bisect_right(self.likely_names, (end, -1))
+        return i > 0 and self.likely_names[i - 1][1] > start
+
 
 # returns (confirmed?, reason), or None if it is not personal data
 Check = Callable[[re.Match, Context], "tuple[bool, str] | None"]
@@ -75,7 +81,7 @@ class Rule:
     priority: int = 50
     needs_identity: bool = False
 
-    def find(self, text: str, identities: Sequence[tuple[int, int]]) -> Iterator[Match]:
+    def find(self, text: str, identities: Sequence[tuple[int, int]], likely_names: Sequence[tuple[int, int]] = ()) -> Iterator[Match]:
         group = "v" if "v" in self.pattern.groupindex else 0
         for m in self.pattern.finditer(text):
             start, end = m.span(group)
@@ -83,6 +89,6 @@ class Rule:
                 end -= 1
             if start == end:
                 continue
-            verdict = self.check(m, Context(text, start, end, identities))
+            verdict = self.check(m, Context(text, start, end, identities, likely_names))
             if verdict:
                 yield Match(self.type, start, end, verdict[0], verdict[1], self.priority)
