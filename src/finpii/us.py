@@ -119,7 +119,7 @@ RULES: tuple[Rule, ...] = (
     *english_rules(r"US\$|USD|\$", r"USD|dollars"),
     Rule("SSN", re.compile(rf"{NUM_L}\d{{3}}([- ]?)\d{{2}}\1\d{{4}}{NUM_R}"), _ssn, 100),
     Rule("SSN", re.compile(r"(?<![A-Za-z\d*])[*Xx]{3}-?[*Xx]{2}-?\d{4}(?!\d)"), lambda m, c: (False, "partly masked Social Security number"), 99),
-    Rule("SSN", re.compile(rf"(?:last (?:4|four)(?: digits)?(?: of)?(?: (?:your|the|my|his|her))? (?:SSN|social security number)|(?:SSN|social security number) ending(?: in)?){SEP}(?P<v>\d{{4}})(?!\d)", re.I),
+    Rule("SSN", re.compile(rf"(?:last (?:4|four)(?: digits)?(?: of)?(?: (?:your|the|my|his|her))? (?:SSN|social security number)|(?:SSN|social security number)(?:,? ending(?: in)?|,? last (?:4|four)(?: digits)?)){SEP}(?P<v>\d{{4}})(?!\d)", re.I),
          lambda m, c: (False, "last four digits of a Social Security number"), 99),
     Rule("ITIN", re.compile(rf"{NUM_L}9\d{{2}}([- ]?)\d{{2}}\1\d{{4}}{NUM_R}"), _itin, 101),
     Rule("DRIVER_LICENSE", re.compile(r"(?<![A-Za-z] )(?<![A-Za-z])licen[sc]e[\s_]?(?:number|no\.?|#)(?: for [a-z ]{4,30})?" + SEP + r"(?P<v>(?=[A-Z-]{0,3}\d)[A-Z\d][A-Z\d-]{5,18}[A-Z\d])(?![A-Za-z\d])", re.I),

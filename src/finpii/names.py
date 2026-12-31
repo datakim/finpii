@@ -23,6 +23,12 @@ Na Nam Noble Nova Nu Olive Omega Opal Orlando Page Palma Palmer Pandora Pansy Pa
 Ta Tai Tam Tan Temple Tequila Terra Tiffany Tiny Toi Trinity Troy Tu Tula Un Unity Val Valencia Valentine Van Velvet Vera Victoria Viola Violet Virginia Vita Viva Wade Walker Wan Ward Warner Warren Washington Water Will Willow Windy Winter Wood Yang Yen Yon Young Zion Asia Africa America Austin Boston Brooklyn Carolina Charlotte Chelsea Cheyenne Dakota Denver Georgia Germany Holland India Jamaica Kenya Kingston Marketta Montana Mercedes Porsha Lexus Tennessee Trinidad Vienna Wilmington 
 Arlington Burton Clinton Columbus Dayton Denton Douglas Elton Evan Everett Fletcher Hilton Hollis Homer Lamont Lenox Lowell Marion Marshall Milton Newton Norfolk Oxford Preston Quincy Sherman Shelby Sutton Vernon Weldon Ok Le La Al El De Lu Su Shin Son Era Leo Max Rex Ace Star Page Sha Er Contessa Echo Fallon Lakeside Sheridan""".split())
 
+# Common surnames that are also ordinary words, as in 'Emily Green' or 'Linda Park'. They count as a surname only after a common first name.
+SURNAMES_TOO = frozenset("Best Bond Case Church Day Field Gold Grant Green Hill House King Lane Law Long Low May Page Park Power Price West".split())
+_PLACE_TOO = frozenset("Church Field Hill House Lane Park".split())
+_AT_PLACE = re.compile(r"(?:\b(?:at|in|near|on|to|via|visit(?:ed|ing)?|the)|\bSt\.?|,)\s$", re.I)
+_ACRONYM = frozenset("AGI APR CCJ CPF DOB DTI EIN FICO FIN HELOC IBAN IRA ISA ITIN IVA LTV MRN MSR NHS NINO NRIC PIN SSN TDSR UTR VIN".split())
+
 # what comes before a name
 _BEFORE = re.compile(
     r"(?:(?:\b(?:(?:signed|approved|reviewed|prepared|submitted|written|led|managed|supervised|authored|curated|hosted|presented|completed|conducted|requested|represented|authori[sz]ed|owned|handled|created|verified|issued|assigned|granted|belong(?:s|ing)|registered|known|named|called|introduc\w+) (?:by|to|as)|"
@@ -69,8 +75,11 @@ class NameRule:
     def find(self, text: str, identities: Sequence[tuple[int, int]]) -> Iterator[Match]:
         for run in _RUN.finditer(text):
             piece: list[re.Match] = []
-            for w in [*re.finditer(r"\S+", run.group()), None]:
-                if w is not None and not self._stop(w.group()):
+            words = [*re.finditer(r"\S+", run.group())]
+            while len(words) > 2 and words[-1].group() in _ACRONYM and not words[0].group().isupper():
+                words.pop()  # 'John Smith DTI 43%'
+            for i, w in enumerate([*words, None]):
+                if w is not None and (not self._stop(w.group()) or self._surname(text, run.start(), words, i, piece)):
                     piece.append(w)
                     continue
                 if piece:
@@ -79,6 +88,22 @@ class NameRule:
 
     def _stop(self, word: str) -> bool:
         return any(p.fullmatch(word) for p in self.stops)
+
+    def _surname(self, text: str, base: int, words: list[re.Match], i: int, piece: list[re.Match]) -> bool:
+        """Is this ordinary word a surname here? 'Emily Green' and 'Low Wei Jie' are names, 'Victoria Park' and 'Low Risk' are not."""
+        word = words[i].group()
+        if word not in SURNAMES_TOO:
+            return False
+        if i == 0:
+            return word in self.surname_first and len(words) in (2, 3) and any(w.group() in self.known for w in words[1:])
+        head = plain(piece[0].group()) if piece else ""
+        if i != len(words) - 1 or len(piece) not in (1, 2) or piece[0] is not words[0] or head not in self.known:
+            return False
+        start = base + words[0].start()
+        before = text[max(0, start - 40):start]
+        if _BEFORE.search(before) or _AFTER.match(text, base + words[i].end()):
+            return True
+        return head not in _AMBIGUOUS and word != "House" and not (word in _PLACE_TOO and _AT_PLACE.search(before))
 
     def _judge(self, text: str, base: int, piece: list[re.Match], followed: bool) -> Iterator[Match]:
         words = [w.group() for w in piece]

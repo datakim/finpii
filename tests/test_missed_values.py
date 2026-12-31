@@ -135,3 +135,62 @@ def test_text_that_is_not_a_license_plate(text):
 ])
 def test_conditions_and_weeks_are_not_assets(text):
     assert found(text, "kr", "ASSET") == []
+
+
+@pytest.mark.parametrize("text, name", [
+    ("보호자 성함은 정하윤이고 연락처는 비공개", "정하윤"), ("담당자 이름은 박서연입니다", "박서연"), ("신청인 성명은 김민수이며", "김민수"),
+    ("성함이 정하윤 맞으실까요", "정하윤"), ("고객 이름은 김하늘이다", "김하늘"), ("이름은 강민우예요", "강민우"),
+])
+def test_name_after_two_labels_or_in_speech(text, name):
+    assert [(e.text, e.status.value) for e in scan(text).entities if e.type == "PERSON"] == [(name, "confirmed")]
+
+
+@pytest.mark.parametrize("text", ["고객 성함은 필수입니다", "이름이 이상한 파일", "이름이 유사한 고객", "성함이 어떻게 되세요", "파일 이름은 전송일이다", "신청인 성명을 적어 주세요"])
+def test_words_after_a_name_label_are_not_names(text):
+    assert found(text, "kr", "PERSON") == []
+
+
+@pytest.mark.parametrize("name", ["John King", "Emily Green", "Kevin Price", "Karen Hill", "Linda Park", "Laura Page", "Michael West", "Nancy Day", "Jennifer Law"])
+def test_surnames_that_are_ordinary_words(name):
+    for text in (f"{name} called the branch.", f"Claim filed by {name}", f"Customer: {name}", f"{name}'s account is closed"):
+        assert found(text, "us", "PERSON") == [name], text
+    assert found(f"{name} earns $50,000 a year", "us", "INCOME") == ["$50,000"]
+
+
+def test_surname_first_with_an_ordinary_word():
+    assert found("Low Wei Jie called about his loan", "sg", "PERSON") == ["Low Wei Jie"]
+
+
+@pytest.mark.parametrize("text", [
+    "We met at Victoria Park on Monday.", "The office is near James Park.", "King Street branch", "Green Energy Fund", "Long Term Care", "Low Risk Portfolio",
+    "Martin Luther King Day", "Power of Attorney", "Alexander House, 21 Victoria Avenue",
+])
+def test_ordinary_words_are_not_surnames(text):
+    assert found(text, "us", "PERSON") == []
+
+
+def test_acronym_after_a_name_is_not_part_of_it():
+    assert found("John Smith DTI 43%", "us", "PERSON") == ["John Smith"]
+    assert found("Customer Tan Wei Ming TDSR 48%", "sg", "LOAN") == ["48%"]
+
+
+@pytest.mark.parametrize("country, kind, text, value", [
+    ("kr", "LOAN", "고객 박서연 신용카드 이용금액 1,250,000원", "1,250,000원"), ("kr", "LOAN", "고객 박서연 월 상환액 35만원", "35만원"), ("kr", "LOAN", "고객 박서연 3개월 할부 90만원", "90만원"),
+    ("kr", "ASSET", "고객 박서연 적금 월 납입금 35만원", "35만원"), ("kr", "ASSET", "고객 박서연 아파트 시세 12억", "12억"), ("kr", "INCOME", "고객 박서연 국민연금 월 85만원", "85만원"),
+    ("kr", "INCOME", "고객 박서연 기초생활수급자", "기초생활수급자"), ("kr", "DELINQUENCY", "고객 박서연 급여 압류 중", "압류 중"), ("kr", "DELINQUENCY", "고객 박서연 보험료 미납 3회", "보험료 미납 3회"),
+    ("kr", "HEALTH", "고객 박서연, 장애 3급", "장애 3급"), ("kr", "CREDIT_SCORE", "고객 박서연 CB점수 812점", "812점"),
+    ("us", "LOAN", "Customer John Smith has a $12,000 tax lien", "$12,000"), ("us", "LOAN", "Customer John Smith, car payment $410", "$410"), ("us", "ASSET", "Customer John Smith, home value $450,000", "$450,000"),
+    ("us", "INCOME", "Customer John Smith, Social Security benefits $1,850 a month", "$1,850"), ("us", "DELINQUENCY", "Customer John Smith was evicted in 2022", "evicted"),
+    ("us", "HEALTH", "Customer John Smith, disability benefits", "disability benefits"), ("uk", "INCOME", "Miss Aisha Khan pays £950 pcm and earns £34,500 pa", "£34,500"),
+    ("uk", "DELINQUENCY", "Customer Amelia Clarke is in rent arrears", "rent arrears"), ("us", "SSN", "SSN last four 9999", "9999"),
+])
+def test_more_finance_wording(country, kind, text, value):
+    assert value in found(text, country, kind)
+
+
+@pytest.mark.parametrize("country, text", [
+    ("kr", "월 납입금액 10만원부터 가입"), ("kr", "가압류 결정 시 필요한 서류"), ("kr", "기초생활수급자 전용 상품"), ("kr", "아파트 시세 12억 이하"), ("kr", "국민연금 월 85만원 수령 예시"),
+    ("us", "Tenants may be evicted for rent arrears."), ("us", "Home value estimates start at $100,000"),
+])
+def test_finance_wording_without_a_person_stays_readable(country, text):
+    assert scan(text, country=country).redact() == text

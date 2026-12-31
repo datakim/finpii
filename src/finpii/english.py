@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from .common import SEP, always, common_rules, crypto_facts, digits, fact, facts, valid_date
-from .names import LINK, WORD, NameRule, _lists, plain
+from .names import LINK, SURNAMES_TOO, WORD, NameRule, _lists, plain
 from .rules import Check, Context, Rule
 
 _WORD, _LINK = WORD, LINK
@@ -25,6 +25,14 @@ _NOT_NAME = re.compile(
 
 _PLACE = re.compile(r"\b(?:Avenue|Lane|Drive|Square|Park|Hill|House|University|College|School|Hospital|Airport|Station|Church|Group|Holdings|Partners|Associates|Foundation|"
                     r"Trust|Fund|Corp|Corporation|Act|Agreement|Report|Award|Day|Bridge|Court|Hotel|City|County|Island|River)\b")
+
+
+def _not_person(name: str) -> bool:
+    """Does it contain words that are not part of a name? The surname in 'Emily Green' is fine."""
+    first, _, last = name.rpartition(" ")
+    if last in SURNAMES_TOO and plain(first.split(" ")[0]) in _FIRST:
+        name = first
+    return bool(_NOT_NAME.search(name) or TITLE_WORDS.search(name) or _PLACE.search(name))
 
 
 _COUNT = r"(?:\d{1,3}|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a )?few|a couple of|several)"
@@ -48,7 +56,7 @@ def _in_arrears(m: re.Match, c: Context):
     if c.identity_in_sentence():
         return True, "arrears or default, a person is identified nearby"
     subject = _SUBJECT.search(before)
-    if not subject or subject["name"] and (_NOT_NAME.search(subject["name"]) or TITLE_WORDS.search(subject["name"])):
+    if not subject or subject["name"] and _not_person(subject["name"]):
         return None
     return False, "arrears or default, unclear whose information this is"
 
@@ -63,7 +71,9 @@ def _about_subject(reason: str) -> Check:
     def check(m: re.Match, c: Context):
         before = c.text[max(0, m.start() - 120):m.start()].rsplit("\n", 1)[-1]
         subject = _SUBJECT.search(before)
-        if not subject or subject["name"] and (_NOT_NAME.search(subject["name"]) or TITLE_WORDS.search(subject["name"])) or _CONDITIONAL.search(before):
+        if not subject and re.search(r"\b(?:and|but|who|also) $", before) and c.person_in_sentence() and not _CONDITIONAL.search(before):
+            return False, f"{reason}, a person is identified in the sentence"  # 'Miss Khan pays £950 and earns £34,500 pa'
+        if not subject or subject["name"] and _not_person(subject["name"]) or _CONDITIONAL.search(before):
             return None
         return (True, f"{reason}, a person is identified nearby") if c.identity_in_sentence() else (False, f"{reason}, unclear whose information this is")
     return check
@@ -83,7 +93,7 @@ def _customer(m: re.Match, c: Context):
     name = m.group("v")
     if re.match(r",? ?(?:LLC|L\.L\.C|LLP|LP|Inc|Incorporated|Ltd|Limited|Corp|Corporation|Co|Company|PLC|Pte|GmbH|AG|SA|BV|Group|Holdings|Bank)\b", c.after(20), re.I):
         return None
-    return None if _NOT_NAME.search(name) or TITLE_WORDS.search(name) or _PLACE.search(name) else (False, "labelled as a customer, may be a company")
+    return None if _not_person(name) else (False, "labelled as a customer, may be a company")
 
 
 def _value_change(reason: str) -> Check:
@@ -98,7 +108,8 @@ def _value_change(reason: str) -> Check:
 
 def person(reason: str, confirmed: bool = True) -> Check:
     def check(m: re.Match, c: Context):
-        return None if _NOT_NAME.search(m.group("v")) else (confirmed, reason)
+        name = m.group("v")
+        return None if _NOT_NAME.search(name) and _not_person(name) else (confirmed, reason)
     return check
 
 
@@ -311,31 +322,40 @@ def english_rules(currency: str, plain_number: str, *, credit_score: str = r"\d{
               rf"{score_label}{_GAP}\d[\d,]{{2,4}}[ ,(]{{1,3}}(?:down|up|was|previously|formerly)(?: from| at)? (?P<v>{credit_score})(?!\d|[.,]\d)"),
         *f("LOAN", "loan or debt amount",
            rf"(?:mortgage|(?:home|personal|car|student|renovation|business) loan|loan|overdraft|outstanding (?:balance|debt|amount)|(?<![A-Za-z])debts?|(?<![A-Za-z])ow(?:es?|ed|ing)|card balance){_GAP}(?P<v>{money})"),
+        *only("LOAN", "loan or debt amount", named(fact("en", "loan or debt amount")),
+              rf"(?:tax liens?|outstanding|(?:car|auto|loan|mortgage|monthly|minimum) (?:re)?payments?){_GAP}(?P<v>{money})",
+              rf"(?P<v>{money})(?= (?:federal |state |IRS )?tax lien)"),
         *only("LOAN", "credit limit", named(fact("en", "credit limit")), rf"(?:credit|card|overdraft) limit{_GAP}(?P<v>{money})"),
         *only("LOAN", "debt ratio", named(fact("en", "debt ratio")), r"(?:\bDTI\b|debt[- ]to[- ]income(?: ratio)?|\bTDSR\b|\bMSR\b|credit utili[sz]ation)[^\d\n.;]{0,15}(?P<v>\d{1,3}(?:\.\d{1,2})?\s?%)"),
         *f("DELINQUENCY", "arrears or default",
            r"(?P<v>\d{1,3} (?:days?|months?|weeks?) (?:overdue|past due|late|in arrears))",
            rf"(?:arrears|charge[- ]?offs?|\bCCJs?\b|county court judge?ment|judge?ment (?:debt|of|for)|repossession){_GAP}(?P<v>{money})",
            r"(?P<v>charged off|sent to collections|in foreclosure|defaulted on (?:\w+ ){0,3}(?:loan|mortgage|payment|card|debt)|county court judge?ment|\bCCJs?\b)"),
+        *only("DELINQUENCY", "arrears or default", named(_counted),
+              r"(?<![\w-])(?P<v>foreclosure|evicted|eviction(?: notice| order)?|repossess(?:ion|ed)|(?:wage )?garnishment|tax liens?|rent arrears)(?![\w-])"),
         *(Rule("DELINQUENCY", re.compile(p, re.I), _counted, 40, needs_identity=True) for p in (
            rf"(?<![\w.,-])(?P<v>{_COUNT} (?:days?|months?|weeks?|(?:\w+ )?(?:re)?payments?) (?:overdue|past due|in arrears|behind(?= (?:on|with) )|late(?= (?:on|with) )))(?![\w-])",
            rf"(?<![\w-])(?P<v>missed (?:\d{{1,2}}|{_COUNT}) (?:\w+ )?(?:re)?payments?)",
         )),
         Rule("DELINQUENCY", re.compile(
             rf"(?<![\w-])(?:am|is|was|are|were|(?:has|have|had) (?:been|fallen)|remains?|fell|went)(?: (?:now|currently|still|already|again|also|seriously|further))?"
-            rf" (?P<v>in arrears|into arrears|(?:past due|behind|overdue) (?:on|with) {_POSSESSIVE} (?:\w+ ){{0,2}}(?:loan|mortgage|rent|payments?|repayments?|card|bills?|account))(?![\w-])", re.I), _in_arrears, 39, needs_identity=True),
+            rf" (?P<v>in(?:to)? (?:(?:rent|mortgage|loan|council tax) )?arrears|(?:past due|behind|overdue) (?:on|with) {_POSSESSIVE} (?:\w+ ){{0,2}}(?:loan|mortgage|rent|payments?|repayments?|card|bills?|account))(?![\w-])", re.I), _in_arrears, 39, needs_identity=True),
         *f("INCOME", "income amount",
            rf"{income_label}{_GAP}(?P<v>{money})"),
         *only("INCOME", "income amount", _value_change("old or new income"),
               rf"{income_label}[^\d\n.;£$]{{0,30}}\b{pay_changed} (?:[a-z]+ )?from (?P<v>{money})(?= (?:down |up )?to (?:{money}))",
               rf"{income_label}[^\d\n.;£$]{{0,30}}\b{pay_changed} (?:[a-z]+ )?from (?:{money}) (?:down |up )?to (?P<v>{money})",
               rf"{income_label}{_GAP}(?:{money})[ ,(]{{1,3}}(?:down|up|was|previously|formerly)(?: from| at)? (?P<v>{money})"),
+        *only("INCOME", "income amount", named(fact("en", "income amount")),
+              rf"(?<![A-Za-z])(?:alimony|child support|rental income|(?:social security|disability|unemployment|housing|welfare|child)(?: benefits?)|state pension|(?-i:SSDI?|SSI|PIP)|universal credit|pension income){_GAP}(?P<v>{money})"),
         *only("INCOME", "income amount", _about_subject("income amount"),
               rf"(?<![A-Za-z])(?:currently |now |also )?(?:earns?|earned|is earning|makes?|made|is paid|gets paid|takes home|am paid) (?:about |around |roughly |approximately |over |just over |nearly |almost )?(?P<v>{money})(?=\s?(?:/|per|an?|each|every)\s?(?:year|yr|annum|month|mo|week|wk|fortnight|day|hour|hr)\b|\s(?:annually|yearly|monthly|weekly|p\.?a\b|before tax|after tax|gross|net))",
               rf"(?<![A-Za-z])earns? (?:about |around |roughly |approximately |over |just over |nearly |almost )?(?P<v>{money})(?! (?:in |of )?(?:interest|cashback|points|rewards))"),
         *f("INCOME", "income amount", rf"(?:W-?2 wages|adjusted gross income|(?-i:\bAGI\b)){_GAP}(?P<v>{money}|\d{{1,3}}(?:,\d{{3}})+(?:\.\d{{2}})?)"),
         *f("INCOME", "income amount", r"[\"'](?:(?:annual|monthly|yearly|net|gross|household)[ _]?)?(?:income|salary)[\"']\s?:\s?[\"']?(?P<v>\d(?:,?\d){2,12}(?:\.\d+)?)(?!\d)"),
         *only("ASSET", "balance amount", named(fact("en", "balance amount")), rf"(?<![A-Za-z])balance(?: is| was| of|:)?\s(?P<v>{money})"),
+        *only("ASSET", "property value", named(fact("en", "property value")),
+              rf"(?:(?:home|house|property|collateral|market|appraised) value|appraised at|home equity){_GAP}(?P<v>{money})"),
         *f("ASSET", "asset or balance amount",
            rf"(?:account balance|available balance|savings|net worth|401\(k\)(?: balance)?|(?:Roth )?IRA(?: balance)?|brokerage account|portfolio(?: value)?|investments?|holdings|CPF balance|pension(?: pot)?|deposit balance){_GAP}(?P<v>{money})"),
         *only("DEBT_RELIEF", "bankruptcy", named(fact("en", "bankruptcy or debt arrangement")), r"(?<= in )(?P<v>chapter (?:7|11|13))(?! of|\.\d|[\w-])"),
@@ -346,6 +366,7 @@ def english_rules(currency: str, plain_number: str, *, credit_score: str = r"\d{
         *f("HEALTH", "medical condition",
            rf"(?:diagnosed with|suffer(?:s|ing|ed) from|treat(?:ed|ment) for|history of|living with|medical condition\s?[:=]?|diagnosis\s?[:=]?)\s(?:\w+ )?(?P<v>{_DISEASE})"),
         *only("HEALTH", "medical condition", _about_subject("medical condition"), rf"(?<![A-Za-z])(?:has|have|had) (?:been (?:diagnosed with|treated for) )?(?:an? )?(?:\w+ )?(?P<v>{_DISEASE})(?![A-Za-z])"),
+        *only("HEALTH", "disability", named(fact("en", "disability")), r"(?<![\w-])(?P<v>disability benefits?|registered disabled|permanently disabled)(?![\w-])"),
         *f("SENSITIVE", "special category information",
            r"(?P<v>(?:trade )?union member(?:ship)?|criminal (?:record|conviction)s?|convicted of (?:\w+ ?){1,3})"),
         *f("JOB", "employment information",
