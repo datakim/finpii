@@ -15,7 +15,7 @@ Use it before you share a file, hand records to a vendor or send a document to a
 - **Every level has a source.** Each item lists the law or guideline behind its level.
 - **It shows its doubts.** Clear matches are `confirmed`; unclear ones are `suspected`, for a person to check.
 - **It reads files.** PDF, Excel, Word, PowerPoint, Korean HWP/HWPX and email.
-- **It saves a masked copy with the same layout.** PDF, Excel, Word, PowerPoint and HWPX.
+- **It saves a masked copy with the same layout.** PDF, Excel, Word, PowerPoint, HWPX and email (.eml).
 - **Your documents stay on your machine.** The default mode uses rules only, with no network access, and takes a few milliseconds per document.
 
 It covers South Korea, Singapore, the United Kingdom and the United States.
