@@ -251,3 +251,16 @@ def test_more_finance_wording(country, kind, text, value):
 ])
 def test_finance_wording_without_a_person_stays_readable(country, text):
     assert scan(text, country=country).redact() == text
+
+
+@pytest.mark.parametrize("text, name", [
+    ("Tenant John King was evicted", "John King"), ("Customer Emily Green called", "Emily Green"), ("Borrower Maria Lopez called", "Maria Lopez"),
+    ("Loan Officer John King called", "John King"), ("Patient Mary Long was seen", "Mary Long"), ("Patient John presented with a cough", "John"),
+])
+def test_name_right_after_a_role(text, name):
+    assert found(text, "us", "PERSON") == [name]
+
+
+@pytest.mark.parametrize("text", ["Customer Service Team called", "Patient Grace Period Rules", "Member Green Card", "Seller Mark Up Policy", "Student Grant Application", "Client May Cancel Anytime"])
+def test_role_before_ordinary_words_is_not_a_name(text):
+    assert found(text, "us", "PERSON") == []

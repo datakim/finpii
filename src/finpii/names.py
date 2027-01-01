@@ -29,6 +29,10 @@ _PLACE_TOO = frozenset("Church Field Hill House Lane Park".split())
 _AT_PLACE = re.compile(r"(?:\b(?:at|in|near|on|to|via|visit(?:ed|ing)?|the)|\bSt\.?|,)\s$", re.I)
 _ACRONYM = frozenset("AGI APR CCJ CPF DOB DTI EIN FICO FIN HELOC IBAN IRA ISA ITIN IVA LTV MRN MSR NHS NINO NRIC PIN SSN TDSR UTR VIN".split())
 
+# A role written right before a name with a capital letter, as in 'Tenant John King'
+_ROLE = re.compile(r"(?:Co-?)?(?:Customer|Client|Borrower|Tenant|Landlord|Applicant|Patient|Employee|Member|Policyholder|Cardholder|Holder|Guarantor|Beneficiary|Claimant|Debtor|Payee|Payer|Buyer|Seller|"
+                   r"Resident|Student|User|Officer|Manager|Director|Agent|Advis[oe]r|Analyst|Attorney|Doctor|Nurse|Teacher|Professor|Witness|Defendant|Plaintiff|Dear|Hi|Hello)", re.I)
+
 # what comes before a name
 _BEFORE = re.compile(
     r"(?:(?:\b(?:(?:signed|approved|reviewed|prepared|submitted|written|led|managed|supervised|authored|curated|hosted|presented|completed|conducted|requested|represented|authori[sz]ed|owned|handled|created|verified|issued|assigned|granted|belong(?:s|ing)|registered|known|named|called|introduc\w+) (?:by|to|as)|"
@@ -78,6 +82,7 @@ class NameRule:
             words = [*re.finditer(r"\S+", run.group())]
             while len(words) > 2 and words[-1].group() in _ACRONYM and not words[0].group().isupper():
                 words.pop()  # 'John Smith DTI 43%'
+            words = words[self._after_role(words):]
             for i, w in enumerate([*words, None]):
                 if w is not None and (not self._stop(w.group()) or self._surname(text, run.start(), words, i, piece)):
                     piece.append(w)
@@ -85,6 +90,12 @@ class NameRule:
                 if piece:
                     yield from self._judge(text, run.start(), piece, followed=w is not None)
                 piece = []
+
+    def _after_role(self, words: list[re.Match]) -> int:
+        """Where the name starts in 'Loan Officer John King'. 0 if no role comes before a common first name."""
+        if plain(words[0].group()) in self.known:
+            return 0
+        return next((i for i in range(1, len(words)) if _ROLE.fullmatch(words[i - 1].group()) and plain(words[i].group()) in self.known), 0)
 
     def _stop(self, word: str) -> bool:
         return any(p.fullmatch(word) for p in self.stops)
