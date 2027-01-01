@@ -6,5 +6,5 @@ from .policy import Policy
 from .redact import RedactionError
 from .types import Entity, Result, Status
 
-__version__ = "0.7.7"
+__version__ = "0.7.8"
 __all__ = ["ChatLLM", "Entity", "LLMError", "Policy", "RedactionError", "Result", "Rule", "Scanner", "Status", "UnsupportedFile", "read_file", "redact_file", "scan", "scan_file"]
