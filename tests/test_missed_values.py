@@ -103,6 +103,24 @@ def test_end_of_an_income_range_is_not_a_change(text):
     assert len(found(text, "kr", "INCOME")) == 1
 
 
+@pytest.mark.parametrize("text", ["박서연 잔액 50,000원", "박서연의 잔액은 50,000원", "김민수 현재 잔액: 약 120만원", "고객 선우용녀 잔액 50,000원"])
+def test_balance_next_to_a_likely_name_is_suspected(text):
+    assert [e.status.value for e in scan(text).entities if e.type == "ASSET"] == ["suspected"]
+
+
+@pytest.mark.parametrize("text", [
+    "상품권 잔액 50,000원", "장학금 잔액 50,000원", "선불카드 잔액 50,000원", "현금 잔액 50,000원", "전월이월 잔액 50,000원", "이번 달 법인카드 잔액 50,000원",
+    "지원금 잔액은 300만원입니다", "공동경비 잔액 120,000원을 이월합니다",
+])
+def test_balance_without_a_person_stays_readable(text):
+    assert scan(text).redact() == text
+
+
+@pytest.mark.parametrize("text", ["박서연 최소 잔액 10만원 이상", "박서연 잔액 1,000원 이상부터 출금 가능", "박서연입니다. 상품권 잔액 50,000원"])
+def test_likely_name_does_not_turn_conditions_or_other_sentences_into_balances(text):
+    assert found(text, "kr", "ASSET") == []
+
+
 def test_long_text_stays_fast():
     start = time.perf_counter()
     for text in ("성명: 김 민 " * 6000, "일이삼사오" * 8000, "고객 박서연 한도 " * 5000, "이자 3개월 " * 8000, "성" + " " * 40000):

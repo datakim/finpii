@@ -352,6 +352,19 @@ def _field(reason: str) -> Check:
     return lambda m, c: check(m, c) if c.near_identity() else None
 
 
+def _balance(reason: str) -> Check:
+    """A bare 잔액. A person in the same sentence is enough. With only a suspected name, as in '박서연 잔액 50,000원', the amount is suspected too."""
+    check = fact("ko", reason)
+
+    def run(m: re.Match, c: Context):
+        if c.person_in_sentence():
+            return check(m, c)
+        if c.likely_name_in_sentence() and check(m, c):
+            return False, f"{reason}, 이름과 비슷한 낱말이 같은 문장에 있음"
+        return None
+    return run
+
+
 _BALANCE_GAP = r"(?:\([^()\n]{1,16}\)\s?)?(?:약|총)?\s?"
 # The lookahead plus backreference takes the whole amount, so the condition after it is always seen. '잔액 1,000원 이상부터' is a condition, not a balance.
 _BALANCE = (rf"(?=(?P<v>{MONEY}|\d{{1,3}}(?:,\d{{3}}){{1,4}}(?![\d,]|\s?(?:점|P\b))))(?P=v)"
@@ -497,7 +510,7 @@ RULES: tuple[Rule, ...] = (
     *_facts("ASSET", "재산·금융자산 금액",
             rf"(?:평가\s?(?:금액|액)|예수금|(?:예금|적금|계좌|통장|펀드|주식)\s?(?:잔액|잔고|평가액)|잔고|총\s?자산|순자산|재산\s?(?:총액|가액)?|보유\s?자산){_GAP}(?P<v>{MONEY})"),
     # A bare 잔액 is common in general text, so it needs a person. A tight gap keeps out '잔액 부족으로 수수료 500원'.
-    *_named("ASSET", "잔액 금액", rf"(?<!최소)(?<!최소\s)잔액\s?[은는이]?\s?[:：|]?\s{{0,3}}{_BALANCE_GAP}{_BALANCE}"),
+    Rule("ASSET", re.compile(rf"(?<!최소)(?<!최소\s)잔액\s?[은는이]?\s?[:：|]?\s{{0,3}}{_BALANCE_GAP}{_BALANCE}", re.I), _balance("잔액 금액"), 38, needs_identity=True),
     Rule("ASSET", re.compile(rf"(?m)^[ \t]*(?:[-*•|][ \t]*)?(?:현재\s?|출금\s?가능\s?)?잔액[ \t]*[:：|][ \t]*{_BALANCE_GAP}{_BALANCE}", re.I), _field("잔액 금액"), 38, needs_identity=True),
     *_facts("DEBT_RELIEF", "채무조정·회생·파산 사실",
             r"(?P<v>(?:개인\s?회생|개인\s?파산|파산|회생|채무\s?조정|신용\s?회복|워크아웃|면책)\s?(?:절차|결정|지원)?\s?(?:신청|개시|인가|이력|진행|선고|결정|폐지|확정|중))"),
