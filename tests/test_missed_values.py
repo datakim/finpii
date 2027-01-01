@@ -95,7 +95,7 @@ def test_savings_of_a_borrower_are_not_a_debt():
 
 
 def test_a_fee_after_the_word_balance_is_not_a_balance():
-    assert found("고객 박서연 잔액 부족으로 수수료 500원 발생", "kr", "ASSET") == []
+    assert found("고객 박서연 잔액 부족으로 수수료 500원 발생", "kr", "ASSET") == ["잔액 부족"]
 
 
 @pytest.mark.parametrize("text", ["고객 박서연 연봉 5천만원에서 6천만원 사이", "고객 박서연 연봉 5,000만원에서 6,000만원 이하 대상"])
@@ -119,6 +119,45 @@ def test_balance_without_a_person_stays_readable(text):
 @pytest.mark.parametrize("text", ["박서연 최소 잔액 10만원 이상", "박서연 잔액 1,000원 이상부터 출금 가능", "박서연입니다. 상품권 잔액 50,000원"])
 def test_likely_name_does_not_turn_conditions_or_other_sentences_into_balances(text):
     assert found(text, "kr", "ASSET") == []
+
+
+@pytest.mark.parametrize("text, kind, value", [
+    ("고객 박서연 외화통장 $12,000", "ASSET", "$12,000"),
+    ("고객 박서연 외화계좌 잔액 US$ 3,500.20", "ASSET", "US$ 3,500.20"),
+    ("고객 박서연 잔액 USD 1,200", "ASSET", "USD 1,200"),
+    ("고객명: 박서연\n잔액: USD 1,200.50", "ASSET", "USD 1,200.50"),
+    ("고객 박서연 연봉 $85,000", "INCOME", "$85,000"),
+    ("고객 박서연 연봉은 미화 8만 5천 달러입니다", "INCOME", "8만 5천 달러"),
+    ("고객 박서연 외화예금 5만 위안", "ASSET", "5만 위안"),
+    ("고객 박서연 외화예금 CNY 50,000", "ASSET", "CNY 50,000"),
+    ("고객 박서연 대출 잔액 3,000파운드", "LOAN", "3,000파운드"),
+    ("고객 박서연 월급 5000불", "INCOME", "5000불"),
+])
+def test_more_foreign_amounts(text, kind, value):
+    assert [(e.text, e.status.value) for e in scan(text, country="kr").entities if e.type == kind] == [(value, "confirmed")]
+
+
+@pytest.mark.parametrize("text", [
+    "고객 박서연에게 외화예금 USD 1,000 이상 가입 시 우대 안내", "고객 박서연 잔액 USD 100 이상이면 수수료 면제", "미국 평균 연봉 $85,000", "고객 박서연 대출 5 불가",
+    "고객 박서연 외화예금 USD 4.5% 금리", "고객 박서연 외화예금 USD 12개월 만기", "고객 박서연 대출 200 USDT",
+])
+def test_foreign_conditions_and_rates_are_not_amounts(text):
+    assert not [e for e in scan(text, country="kr").entities if e.type in {"ASSET", "LOAN", "INCOME"}]
+
+
+@pytest.mark.parametrize("text, status", [
+    ("고객 박서연 잔액 부족으로 자동이체 실패", "confirmed"), ("고객 박서연 잔고 부족", "confirmed"), ("고객 박서연 통장 잔액이 부족해 출금 안 됨", "confirmed"), ("박서연 잔액 부족", "suspected"),
+])
+def test_short_balance_of_a_named_person(text, status):
+    assert [e.status.value for e in scan(text, country="kr").entities if e.type == "ASSET"] == [status]
+
+
+@pytest.mark.parametrize("text", [
+    "잔액 부족 시 수수료가 부과됩니다", "잔액이 부족하면 이체되지 않습니다", "잔액 부족으로 출금되지 않을 수 있습니다", "고객 박서연에게 잔액 부족 시 수수료 안내",
+    "고객 박서연에게 잔액 부족 알림 서비스 안내", "담당자 박서연: 잔고 부족할 경우 연락 주세요",
+])
+def test_general_notice_about_a_short_balance(text):
+    assert not [e for e in scan(text, country="kr").entities if e.type == "ASSET"]
 
 
 def test_long_text_stays_fast():

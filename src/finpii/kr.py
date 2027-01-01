@@ -295,11 +295,17 @@ _UNIT = r"(?:조|억|천만|백만|십만|만|천|백|십)"
 _NUMERAL = r"[일이삼사오육칠팔구십백천]"
 MONEY = rf"(?:(?<![가-힣])(?:{_NUMERAL}{{1,7}}\s?[만억조]\s?){{1,3}}(?:{_NUMERAL}{{1,7}}\s?)?원|₩\s*\d(?:[\d,]{{0,17}}\d)?|(?:\d[\d,]{{0,18}}(?:\.\d{{1,4}})?\s?{_UNIT}\s?){{1,6}}(?:\d[\d,]{{0,8}}\s?)?원?|\d[\d,]{{0,18}}\s?원)"
 # Keep the label gap narrow so it cannot swallow a currency code or an exchange-rate label.
-_FX_GAP = r"[ \t]?(?:은|는|이|가)?[ \t]?[:：]?[ \t]{0,3}(?:약[ \t]?)?"
+_FX_GAP = r"[ \t]?(?:은|는|이|가)?[ \t]?[:：|]?[ \t]{0,3}(?:(?:약|총|현재|미화)[ \t]?){0,2}"
 _FX_NUMBER = r"(?:\d{1,3}(?:,\d{3}){1,5}|\d{1,18})(?:\.\d{1,2})?(?!\d|[.,]\d)"
-_FX_CODE = r"(?:USD|EUR|JPY)"
-_FX_MONEY = (rf"(?:(?:{_FX_CODE}|[$€¥])[ \t]?{_FX_NUMBER}(?![A-Za-z]|[ \t]?원)"
-             rf"|{_FX_NUMBER}[ \t]?(?:달러|유로|엔|{_FX_CODE})(?=$|[^\w]|은|는|이|가|을|를|의|에|로|씩|과|와|만|도))")
+_FX_CODE = r"(?:USD|EUR|JPY|CNY|CNH|RMB|GBP|SGD|HKD|AUD|CAD|CHF|NZD|TWD|THB|VND)"
+_FX_SIGN = r"(?:(?:US|HK|[SAC])?\$|[€¥£])"
+_FX_WORD = r"(?:(?:미국\s?|미|홍콩\s?|싱가포르\s?|호주\s?|캐나다\s?)?달러|유로화?|엔화?|위안화?|파운드화?|스위스\s?프랑|불(?![이가]))"
+# 1만 2천 달러, 5만 달러, 1.5만 달러
+_FX_KOREAN = rf"(?:\d[\d,]{{0,11}}(?:\.\d{{1,4}})?[ \t]?{_UNIT}[ \t]?){{1,4}}(?:\d[\d,]{{0,8}}[ \t]?)?"
+# '외화예금 USD 1,000 이상 가입 시' is a condition, not what someone holds.
+_FX_CONDITION = r"(?![ \t]?(?:부터|(?:이상|이하|미만|초과)[ \t]?(?:부터|이면|이어야|이신|인[ \t]|일[ \t]?(?:때|경우)|시(?![가-힣])|유지|필요|고객|가입|예치|입금|신규|거래)))"
+_FX_MONEY = (rf"(?:(?:{_FX_CODE}[ \t]?{_FX_SIGN}?|{_FX_SIGN})[ \t]?{_FX_NUMBER}(?:[ \t]?(?:{_UNIT}[ \t]?)?달러|(?![A-Za-z]|[ \t]?(?:원|%|개월|년|월|일|주|회|건|{_UNIT})))"
+             rf"|(?:{_FX_KOREAN}|{_FX_NUMBER}[ \t]?)(?:{_FX_WORD}|{_FX_CODE})(?=$|[^\w]|은|는|이|가|을|를|의|에|로|씩|과|와|만|도|정도|쯤|라고|인데|입))")
 _GAP = r"[^\d\n.;:₩]{0,14}[:]?\s{0,3}(?:약\s?)?"
 # Periods in digits or in words: 2개월, 두 달, 석 달, 보름, 삼 개월, 수개월
 _PERIOD = (r"(?:(?:\d{1,4}|한|두|세|석|네|넉|다섯|여섯|일곱|여덟|아홉|열|열한|열두|몇|여러)\s?(?:달|주|개월|차례|번)|(?:일|이|삼|사|오|육|칠|팔|구|십|십일|십이|수)\s?개월"
@@ -500,7 +506,7 @@ RULES: tuple[Rule, ...] = (
             rf"(?<![가-힣\d])(?P<v>(?:대출금?|대출\s?이자|이자|원리금|카드\s?대금|카드값|할부금|월세|보험료)(?:을|를|이|가|도)?\s?(?:{_PERIOD}\s?(?:째|간|동안|이상|넘게)?\s?)(?:못\s?(?:내|냄|낸|냈|갚|갚음)|안\s?(?:내|냄|낸|냈)|미납|밀[렸린려림리]))"),
     *_facts("LOAN", "대출·채무 금액",
             rf"{_LOAN}{_GAP}(?P<v>{MONEY})",
-            rf"{_LOAN}{_FX_GAP}(?P<v>{_FX_MONEY})"),
+            rf"{_LOAN}{_FX_GAP}(?P<v>{_FX_MONEY}){_FX_CONDITION}"),
     *_facts("DELINQUENCY", "연체·채무불이행 사실",
             rf"(?P<v>연체\s?(?:이력|횟수|일수|금액|금|기간)?\s?[:은는이가]?\s?(?:\d{{1,4}}\s?(?:회|일|개월|건|차례)|{MONEY}))",
             r"(?P<v>(?:신용불량자?|채무불이행자?|금융채무불이행자?|대위변제)(?:\s?(?:명부|정보))?\s?(?:등록|등재|해제|발생|이력))"),
@@ -510,17 +516,22 @@ RULES: tuple[Rule, ...] = (
         (r"(?<![무비])(?P<v>연체\s?(?:중(?=인|이|임|입|으로|에|[^가-힣]|$)(?!\s?여부)|상태(?!\s?(?:여부|확인|조회|변경))|자(?=입니다|이며|이고|임|로\s?(?:등록|분류))|(?:이력|기록|사실|내역)(?=[이가은]?\s?(?:있|존재|확인됨|확인되었))))", True),
         (r"(?<![무비])(?P<v>연체)(?=\s?(?:했(?!을)|하였(?!을)|하고\s?있|해\s?왔|됐(?!을)|되었(?!을)|되어\s?있|돼\s?있|된\s?상태|한\s?상태|[가이]?\s?발생(?:했|하였|함|하여)))", True),
     )),
-    *_facts("INCOME", "소득 금액", rf"{_INCOME}{_GAP}(?P<v>{MONEY})"),
+    *_facts("INCOME", "소득 금액", rf"{_INCOME}{_GAP}(?P<v>{MONEY})", rf"{_INCOME}{_FX_GAP}(?P<v>{_FX_MONEY}){_FX_CONDITION}"),
     # The lookahead plus backreference keeps the amount from shrinking past the range check (no atomic groups in 3.10).
     Rule("INCOME", re.compile(rf"{_INCOME}{_GAP}{MONEY}\s?(?:에서|→|->|=>)\s?(?:약\s?)?(?=(?P<v>{MONEY}))(?P=v)(?!\s?(?:사이|까지|범위|구간|이상|이하|미만|이내))"),
          _income_change, 40, needs_identity=True),
     *_facts("INCOME", "소득 금액", r"[\"'](?:연\s?소득|월\s?소득|소득|연봉|월급|급여)[\"']\s?:\s?[\"']?(?P<v>\d(?:,?\d){5,14})(?!\d)"),
     *_facts("ASSET", "재산·금융자산 금액",
-            rf"(?:예금|적금)\s?(?:잔액|잔고|금액)?{_FX_GAP}(?P<v>{_FX_MONEY})",
+            rf"(?:(?:예금|적금|예수금|외화\s?(?:통장|계좌))\s?(?:잔액|잔고|금액)?|(?:계좌|통장|펀드|주식)\s?(?:잔액|잔고|평가액)|평가\s?(?:금액|액)|잔고|총\s?자산|순자산){_FX_GAP}(?P<v>{_FX_MONEY}){_FX_CONDITION}",
             rf"(?:평가\s?(?:금액|액)|예수금|(?:예금|적금|계좌|통장|펀드|주식)\s?(?:잔액|잔고|평가액)|잔고|총\s?자산|순자산|재산\s?(?:총액|가액)?|보유\s?자산){_GAP}(?P<v>{MONEY})"),
     # A bare 잔액 is common in general text, so it needs a person. A tight gap keeps out '잔액 부족으로 수수료 500원'.
     Rule("ASSET", re.compile(rf"(?<!최소)(?<!최소\s)잔액\s?[은는이]?\s?[:：|]?\s{{0,3}}{_BALANCE_GAP}{_BALANCE}", re.I), _balance("잔액 금액"), 38, needs_identity=True),
     Rule("ASSET", re.compile(rf"(?m)^[ \t]*(?:[-*•|][ \t]*)?(?:현재\s?|출금\s?가능\s?)?잔액[ \t]*[:：|][ \t]*{_BALANCE_GAP}{_BALANCE}", re.I), _field("잔액 금액"), 38, needs_identity=True),
+    Rule("ASSET", re.compile(rf"(?<!최소)(?<!최소\s)잔액{_FX_GAP}(?P<v>{_FX_MONEY}){_FX_CONDITION}", re.I), _balance("잔액 금액"), 38, needs_identity=True),
+    Rule("ASSET", re.compile(rf"(?m)^[ \t]*(?:[-*•|][ \t]*)?(?:현재\s?|출금\s?가능\s?)?잔액[ \t]*[:：|][ \t]*(?P<v>{_FX_MONEY}){_FX_CONDITION}", re.I), _field("잔액 금액"), 38, needs_identity=True),
+    # No amount, but it still tells how someone's money stands. '잔액 부족 시 수수료' is a general notice.
+    Rule("ASSET", re.compile(r"(?P<v>(?:잔액|잔고)[ \t]?(?:이|가)?[ \t]?부족)(?![ \t]?(?:시(?![가-힣])|하면|하거나|하지|하더라도|이면|이라면|(?:할|한|일|인|될)[ \t]?(?:경우|때|시|고객|회원|계좌|분)|등(?![가-힣])|여부|방지|알림|안내))"),
+         _balance("잔액 부족 사실"), 38, needs_identity=True),
     *_facts("DEBT_RELIEF", "채무조정·회생·파산 사실",
             r"(?P<v>(?:개인\s?회생|개인\s?파산|파산|회생|채무\s?조정|신용\s?회복|워크아웃|면책)\s?(?:절차|결정|지원)?\s?(?:신청|개시|인가|이력|진행|선고|결정|폐지|확정|중))"),
     *_facts("TAX_ARREARS", "세금 체납 사실", rf"(?P<v>(?:국세|지방세|세금|건강보험료|국민연금)?\s?체납(?:액|금|이력|사실)?{_GAP}{MONEY})",
