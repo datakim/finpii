@@ -136,3 +136,32 @@ def test_stock_holding(text, holding):
 ])
 def test_general_stock_text(text):
     assert not any(kind == "ASSET" for kind, _ in found(text))
+
+
+@pytest.mark.parametrize("label, amount, kind", [
+    ("외화예금", "12,000달러", "ASSET"),
+    ("외화예금", "USD 12,000", "ASSET"),
+    ("예금", "$12,000", "ASSET"),
+    ("예금 잔액:", "EUR 1,234.56", "ASSET"),
+    ("적금", "¥50000", "ASSET"),
+    ("예금", "350 USD", "ASSET"),
+    ("대출", "3,000 유로", "LOAN"),
+    ("외화대출 잔액", "JPY 500,000", "LOAN"),
+    ("대출금은", "€250.50", "LOAN"),
+    ("대출", "5000엔", "LOAN"),
+])
+def test_foreign_deposits_and_loans(label, amount, kind):
+    assert found(f"고객 박서연 {label} {amount} 보유")[kind, amount] == C
+
+
+@pytest.mark.parametrize("text", [
+    "환율은 USD 1,300원",
+    "고객 박서연 예금 환율은 USD 1,300원",
+    "고객 박서연 예금 USD 1,300원",
+    "고객 박서연 예금 5,000엔진",
+    "고객 박서연 대출 USD 1,23",
+    "고객 박서연 대출 200 USDT",
+    "고객 박서연 예금주 USD 123",
+])
+def test_unrelated_currency_text(text):
+    assert not any(kind in {"ASSET", "LOAN"} for kind, _ in found(text))
